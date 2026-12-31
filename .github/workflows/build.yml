@@ -1,0 +1,87 @@
+name: Auto Unzip & Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Unzip project automatically
+        run: |
+          set -e
+          rm -rf build_work
+          mkdir -p build_work
+          ZIP_FILE=$(ls wellroxx-structure-studio-v5-4.zip 2>/dev/null || ls *.zip 2>/dev/null | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: No .zip file found in repo root!"
+            exit 1
+          fi
+          unzip -oq "$ZIP_FILE" -d build_work
+
+      - name: Find Android project root
+        run: |
+          set -e
+          SETTINGS=$(find build_work -maxdepth 4 -name "settings.gradle" | head -n 1)
+          PROJECT_DIR=$(dirname "$SETTINGS")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+
+      - name: Generate Launcher Icons (logo.png or fallback)
+        run: |
+          set -e
+          sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
+          SRC_ICON=""
+          for candidate in "logo.png" "LOGO.png" "logo.jpg"; do
+            if [ -f "$candidate" ]; then SRC_ICON="$candidate"; break; fi
+          done
+          if [ -z "$SRC_ICON" ]; then
+            convert -size 512x512 xc:"#0b0e14" -fill "#ffd700" -draw "polygon 256,40 460,150 460,362 256,472 52,362 52,150" fallback_logo.png
+            SRC_ICON="fallback_logo.png"
+          fi
+          for spec in "mipmap-mdpi:48" "mipmap-hdpi:72" "mipmap-xhdpi:96" "mipmap-xxhdpi:144" "mipmap-xxxhdpi:192"; do
+            dir="${spec%%:*}"; sz="${spec##*:}"
+            mkdir -p "$PROJECT_DIR/app/src/main/res/$dir"
+            convert "$SRC_ICON" -resize "${sz}x${sz}!" "$PROJECT_DIR/app/src/main/res/$dir/ic_launcher.png"
+            convert "$SRC_ICON" -resize "${sz}x${sz}!" "$PROJECT_DIR/app/src/main/res/$dir/ic_launcher_round.png"
+          done
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        run: |
+          set -e
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "sdk.dir=$SDK_DIR" > "$PROJECT_DIR/local.properties"
+          if [ -d "$SDK_DIR/cmdline-tools/latest/bin" ]; then
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Debug APK
+        run: |
+          set -o pipefail
+          cd "$PROJECT_DIR"
+          gradle assembleDebug --stacktrace 2>&1 | tee build.log || { tail -n 80 build.log; exit 1; }
+
+      - name: Locate APK
+        if: success()
+        run: |
+          APK=$(find "$PROJECT_DIR" -name "*.apk" | head -n 1)
+          echo "APK_PATH=$APK" >> $GITHUB_ENV
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: wellroxx-structure-studio-v5-4-apk
+          path: ${{ env.APK_PATH }}
