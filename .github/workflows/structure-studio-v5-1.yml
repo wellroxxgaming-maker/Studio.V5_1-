@@ -1,4 +1,4 @@
-name: WELL ROXX Structure Studio v5.1 APK
+name: WELL ROXX Structure Studio v5.2 APK
 on:
   push:
     branches: [ main ]
@@ -10,12 +10,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Unzip Structure Studio v5.1 project
+      - name: Unzip Structure Studio v5.2 project
         run: |
           set -e
           rm -rf build_work
           mkdir -p build_work
-          unzip -oq wellroxx-structure-studio-v5-1.zip -d build_work
+          unzip -oq wellroxx-structure-studio-v5-2.zip -d build_work
 
       - name: Auto-detect project root
         run: |
@@ -24,7 +24,24 @@ jobs:
           PROJECT_DIR=$(dirname "$SETTINGS")
           echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
           echo "Detected root: $PROJECT_DIR"
-          ls -la "$PROJECT_DIR"
+
+      - name: Generate Launcher Icons from logo.png
+        run: |
+          set -e
+          if [ -f "logo.png" ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
+            for spec in "mipmap-mdpi:48" "mipmap-hdpi:72" "mipmap-xhdpi:96" "mipmap-xxhdpi:144" "mipmap-xxxhdpi:192"; do
+              dir="${spec%%:*}"
+              sz="${spec##*:}"
+              mkdir -p "$PROJECT_DIR/app/src/main/res/$dir"
+              convert logo.png -resize "${sz}x${sz}!" "$PROJECT_DIR/app/src/main/res/$dir/ic_launcher.png"
+              convert logo.png -resize "${sz}x${sz}!" "$PROJECT_DIR/app/src/main/res/$dir/ic_launcher_round.png"
+            done
+            echo "Nano Banana launcher icons generated."
+          else
+            echo "WARNING: logo.png not found in repo root!"
+            exit 1
+          fi
 
       - uses: actions/setup-java@v4
         with:
@@ -63,5 +80,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: wellroxx-structure-studio-v5-1-apk
+          name: wellroxx-structure-studio-v5-2-apk
           path: ${{ env.APK_PATH }}
